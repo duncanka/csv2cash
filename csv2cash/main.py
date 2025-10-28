@@ -23,12 +23,7 @@ def do_csv2cash(path_to_Book, path_to_rawdata, path_to_translationJSON):
 
     logger.info(f'Function start arguments: {locals()}')
 
-    translation = get_translation(path_to_translationJSON)
-    rawdata = get_rawdata(path_to_rawdata)
-    logger.info(f'Number of rows in rawdata: {len(rawdata.index)}')
-
-    rawdata_prepped = translateandprep_rawdata(translation, rawdata)
-    transactions_compiled = compile_transfers(rawdata_prepped)
+    transactions_compiled = get_compiled_transactions(path_to_rawdata, path_to_translationJSON)
     import2cash(transactions_compiled, path_to_Book)
 
 
