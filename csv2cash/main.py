@@ -70,12 +70,9 @@ def write_account_list(path_to_Book, path_to_accountlistfile):
 
     book = piecash.open_book(path_to_Book.as_posix())
 
-    accountstr = ""
-    for account in book.accounts:
-        accountstr += account.fullname
-        accountstr += '\n'
-
-    path_to_accountlistfile.write_text(accountstr)
+    accounts = [account.fullname for account in book.accounts]
+    accounts.sort()
+    path_to_accountlistfile.write_text('\n'.join(accounts))
 
 
 ##########################################################################
