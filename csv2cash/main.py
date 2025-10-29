@@ -8,14 +8,6 @@ from datetime import datetime
 from decimal import Decimal
 import logging
 
-# TODO
-# # Add Log file functionality
-
-logging.basicConfig(
-    format=
-    '%(asctime)s, %(levelname)-8s [%(filename)s:%(module)s:%(funcName)s:%(lineno)d] %(message)s',
-    datefmt='%d-%m-%Y:%H:%M:%S',
-    level=logging.DEBUG)
 logger = logging.getLogger(__name__)
 
 
