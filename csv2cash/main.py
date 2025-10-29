@@ -66,7 +66,7 @@ def get_compiled_transactions(path_to_rawdata,
 
     translation = _get_translation(path_to_translationJSON)
     rawdata = _get_rawdata(path_to_rawdata)
-    rawdata_prepped = _translate_and_prep_rawdata(translation, rawdata, column_names)
+    rawdata_prepped = _prep_and_translate_rawdata(translation, rawdata, column_names)
     transactions_compiled = _compile_transfers(rawdata_prepped, column_names)
 
     if not returnall:
@@ -84,7 +84,7 @@ def get_uncat_transfers(path_to_rawdata, path_to_translationJSON,
     rawdata = _get_rawdata(path_to_rawdata)
     translation = _get_translation(path_to_translationJSON)
 
-    rawdata = _translate_and_prep_rawdata(translation, rawdata, column_names)
+    rawdata = _prep_and_translate_rawdata(translation, rawdata, column_names)
 
     return (rawdata.loc[(rawdata['category_mod'] == 'Uncategorized')])
 
@@ -125,15 +125,7 @@ def _get_rawdata(path_to_rawdata):
 ##########################################################################
 #----rawdata TRANSLATING & PREP------
 ##########################################################################
-def _translate_and_prep_rawdata(translation, rawdata, column_names):
-    """Single function to combine translate_rawdata and prep_rawdata"""
-
-    logger.info(f'Function start')
-    prepped_data = _prep_rawdata(rawdata, column_names)
-    return _translate_rawdata(translation, prepped_data, column_names)
-
-
-def _translate_rawdata(translation, rawdata, column_names):
+def _prep_and_translate_rawdata(translation, rawdata, column_names):
     """Translates the rawdata using translations JSON dictionary
 
     Translates the amount, account, and label of the rawdata based on the dictionary provided by the translations JSON file. Also filters out transfers that match an 'IGNORE' translation.
@@ -153,38 +145,47 @@ def _translate_rawdata(translation, rawdata, column_names):
 
     logger.info(f'Function start')
 
-    amount_mod = []
-    account_mod = []
-    category_mod = []
+    amounts_as_credits = []
+    amounts_as_abs_vals = []
+    accounts_mod = []
+    categories_mod = []
     for index, row in rawdata.iterrows():
         logger.debug(f'RAWINDEX={index}, translation started')
 
         row_amount = row[column_names[ColumnTypes.AMOUNT]]
         account_name = row[column_names[ColumnTypes.ACCOUNT_NAME]]
         category = row[column_names[ColumnTypes.CATEGORY]]
-        # If we don't have a transaction type column, assume positive amounts
-        # are credits and negative amounts are debits.
-        txn_type = row.get(column_names[ColumnTypes.TRANSACTION_TYPE], 'credit')
+        txn_type = row.get([column_names[ColumnTypes.TRANSACTION_TYPE]], 'credit')
 
-        # Make list of transaction values with negatives
-        possibly_negated_amt = -row_amount if txn_type == 'debit' else row_amount
-        amount_mod.append(Decimal(str(possibly_negated_amt)))
+
+        # To help find duplicates, we need the amount both as an absolute value as a normalized
+        # positive/negative credit. If it was originally expressed as a debit, we need to negate it.
+        # (txn_type code assumes everything is a credit unless specified otherwise.)
+        amt_as_abs_val = abs(row_amount)
+        if txn_type == 'debit':
+            amt_as_credit = -row_amount
+        else:
+            amt_as_credit = row_amount
+
+        amounts_as_abs_vals.append(Decimal(str(amt_as_abs_val)))
+        amounts_as_credits.append(Decimal(str(amt_as_credit)))
 
         # Make list of translated Accounts
         uncat_account = translation['Accounts']['Uncategorized']
-        account_mod.append(translation['Accounts'].get(account_name, uncat_account))
+        accounts_mod.append(translation['Accounts'].get(account_name, uncat_account))
 
         # Make list of translated Categories
         uncat_category = translation['Categories']['Uncategorized']
-        category_mod.append(translation['Categories'].get(category, uncat_category))
+        categories_mod.append(translation['Categories'].get(category, uncat_category))
 
         logger.debug(
-            f'RAWINDEX={index}, translated values: amount_mod={amount_mod[-1]}, account_mod={account_mod[-1]}, category_mod={category_mod[-1]}'
+            f'RAWINDEX={index}, translated values: amount_as_abs_val={amounts_as_abs_vals[-1]}, amount_as_credit={amounts_as_credits[-1]}, account_mod={accounts_mod[-1]}, category_mod={categories_mod[-1]}'
         )
 
-    rawdata['amount_mod'] = amount_mod
-    rawdata['account_mod'] = account_mod
-    rawdata['category_mod'] = category_mod
+    rawdata['amount_as_abs_val'] = amounts_as_abs_vals
+    rawdata['amount_as_credit'] = amounts_as_credits
+    rawdata['account_mod'] = accounts_mod
+    rawdata['category_mod'] = categories_mod
 
     # If something is translated to 'IGNORE', then it will be dropped from rawdata
     rawdata = rawdata[(rawdata['category_mod'] !=
@@ -192,19 +193,12 @@ def _translate_rawdata(translation, rawdata, column_names):
 
     # Convert Date column to datetime object
     date_col_name = column_names[ColumnTypes.DATE]
+    # TODO: Make date format more flexible?
     rawdata[date_col_name] = rawdata[date_col_name].apply(
         lambda x: datetime.strptime(x, '%m/%d/%Y'))
 
-    return (rawdata)
-
-
-def _prep_rawdata(rawdata, column_names):
-    """Finds duplicate transactions and adds 'is_claimed' column"""
-
-    logger.info(f'Function start')
-
     # See if any duplicates exist. This is to track transfers between equity accounts (ie. internal transactions)
-    rawdata['duplicatetf'] = rawdata.duplicated(subset=column_names[ColumnTypes.AMOUNT], keep=False)
+    rawdata['duplicate_abs'] = rawdata.duplicated(subset='amount_as_abs_val', keep=False)
 
     # Add a checkmark column to the data. If True, then the data has been transferred to the transactions_compiled DataFrame
     rawdata['is_claimed'] = False
@@ -276,9 +270,9 @@ def _make_external_transaction(current_transaction, rawdata, index, column_names
     compiled_transaction['post_date'] = current_transaction[column_names[ColumnTypes.DATE]]
     compiled_transaction['note'] = _build_full_note(current_transaction, column_names)
     split1['account'] = current_transaction['account_mod']
-    split1['value'] = current_transaction['amount_mod']
+    split1['value'] = current_transaction['amount_as_credit']
     split2['account'] = current_transaction['category_mod']
-    split2['value'] = -current_transaction['amount_mod']
+    split2['value'] = -current_transaction['amount_as_credit']
 
     compiled_transaction['split1'] = pd.Series(split1)
     compiled_transaction['split2'] = pd.Series(split2)
@@ -324,9 +318,9 @@ def _make_internal_transaction(current_transaction, nearest_duplicate, rawdata, 
 
     # Organizes transfer info between split1 and split1
     split1['account'] = current_transaction['account_mod']
-    split1['value'] = current_transaction['amount_mod']
+    split1['value'] = current_transaction['amount_as_credit']
     split2['account'] = nearest_duplicate['account_mod']
-    split2['value'] = nearest_duplicate['amount_mod']
+    split2['value'] = nearest_duplicate['amount_as_credit']
 
     # Add split1 and split2 info to temporary transaction Series
     compiled_transaction['split1'] = pd.Series(split1)
@@ -352,7 +346,7 @@ def _determine_internal_transactions(current_transaction, rawdata, index, column
 
     # Find all transactions that have the inverse amount and haven't been transferred
     identical_duplicates = rawdata.loc[
-        (rawdata['amount_mod'] == -current_transaction['amount_mod']) &
+        (rawdata['amount_as_credit'] == -current_transaction['amount_as_credit']) &
         (rawdata['is_claimed'] != True)]
 
     # Note that this assumes that there won't be an identical inverse transaction on the same day
@@ -377,27 +371,27 @@ def _is_internal_transaction(current_transaction, rawdata, index):
 
     logger.debug(f'RAWINDEX={index}, determining transaction type')
 
-    if not current_transaction['duplicatetf']:
+    if not current_transaction['duplicate_abs']:
         logger.debug(
-            f'RAWINDEX={index}, Transfer has no duplicate, therefore external')
+            f'RAWINDEX={index}, Transfer has no duplicate absolute value, therefore external')
         return (False)
 
-    elif current_transaction['duplicatetf']:
+    elif current_transaction['duplicate_abs']:
         # Find all transactions that have the inverse amount and haven't been transferred
         identical_duplicates = rawdata.loc[
-            (rawdata['amount_mod'] == -current_transaction['amount_mod']) &
+            (rawdata['amount_as_credit'] == -current_transaction['amount_as_credit']) &
             (rawdata['is_claimed'] != True)]
         if len(identical_duplicates) != 0:
             logger.debug(
-                f'RAWINDEX={index}, Transfer has duplicate and matching transfer, therefore internal'
+                f'RAWINDEX={index}, Transfer has duplicate absolute value and matching transfer, therefore internal'
             )
             return (True)
         else:
             logger.debug(
-                f'RAWINDEX={index}, Transfer has duplicate but no matching transfer, therefore external'
+                f'RAWINDEX={index}, Transfer has duplicate absolute value but no matching transfer, therefore external'
             )
             logger.warning(
-                f'RAWINDEX={index}, Transfer has duplicate but no matching transfer. Previous matches could\'ve been already claimed. Will assume the transaction is external. Be sure to check the transaction to be sure that it is parsed correctly.'
+                f'RAWINDEX={index}, Transfer has duplicate absolute value but no matching transfer. Previous matches could\'ve been already claimed. Will assume the transaction is external. Be sure to check the transaction to be sure that it is parsed correctly.'
             )
             return (False)
 
