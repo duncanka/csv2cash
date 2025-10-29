@@ -20,7 +20,7 @@ def do_csv2cash(path_to_Book, path_to_rawdata, path_to_translationJSON):
     import2cash(transactions_compiled, path_to_Book)
 
 
-def do_csv2cashcsv(path_to_csv_export, path_to_rawdata, path_to_translationJSON):
+def do_csv2csv(path_to_csv_export, path_to_rawdata, path_to_translationJSON):
     """Translates CSV -> GNUCash and writes the result as a multi-split CSV"""
 
     logger.info(f'Function start arguments: {locals()}')
@@ -36,10 +36,10 @@ def get_compiled_transactions(path_to_rawdata,
 
     logger.info(f'Function start arguments: {locals()}')
 
-    translation = get_translation(path_to_translationJSON)
-    rawdata = get_rawdata(path_to_rawdata)
-    rawdata_prepped = translate_and_prep_rawdata(translation, rawdata)
-    transactions_compiled = compile_transfers(rawdata_prepped)
+    translation = _get_translation(path_to_translationJSON)
+    rawdata = _get_rawdata(path_to_rawdata)
+    rawdata_prepped = _translate_and_prep_rawdata(translation, rawdata)
+    transactions_compiled = _compile_transfers(rawdata_prepped)
 
     if not returnall:
         return (transactions_compiled)
@@ -52,10 +52,10 @@ def get_uncat_transfers(path_to_rawdata, path_to_translationJSON):
 
     logger.info(f'Function start arguments: {locals()}')
 
-    rawdata = get_rawdata(path_to_rawdata)
-    translation = get_translation(path_to_translationJSON)
+    rawdata = _get_rawdata(path_to_rawdata)
+    translation = _get_translation(path_to_translationJSON)
 
-    rawdata = translate_and_prep_rawdata(translation, rawdata)
+    rawdata = _translate_and_prep_rawdata(translation, rawdata)
 
     return (rawdata.loc[(rawdata['category_mod'] == 'Uncategorized')])
 
@@ -78,7 +78,7 @@ def write_account_list(path_to_Book, path_to_accountlistfile):
 
 
 # Open and make translations dictionary
-def get_translation(path_to_translationJSON):
+def _get_translation(path_to_translationJSON):
     """Returns dictionary with translations.json data"""
 
     logger.debug(f'Function start arguments: {locals()}')
@@ -86,7 +86,7 @@ def get_translation(path_to_translationJSON):
         return (jsonload(translationjson))
 
 
-def get_rawdata(path_to_rawdata):
+def _get_rawdata(path_to_rawdata):
     """Returns pandas DF of rawdata csv"""
 
     logger.debug(f'Function start arguments: {locals()}')
@@ -96,14 +96,14 @@ def get_rawdata(path_to_rawdata):
 ##########################################################################
 #----rawdata TRANSLATING & PREP------
 ##########################################################################
-def translate_and_prep_rawdata(translation, rawdata):
+def _translate_and_prep_rawdata(translation, rawdata):
     """Single function to combine translate_rawdata and prep_rawdata"""
 
     logger.info(f'Function start')
-    return (translate_rawdata(translation, prep_rawdata(rawdata)))
+    return (_translate_rawdata(translation, _prep_rawdata(rawdata)))
 
 
-def translate_rawdata(translation, rawdata):
+def _translate_rawdata(translation, rawdata):
     """Translates the rawdata using translations JSON dictionary
 
     Translates the amount, account, and label of the rawdata based on the dictionary provided by the translations JSON file. Also filters out transfers that match an 'IGNORE' translation.
@@ -166,7 +166,7 @@ def translate_rawdata(translation, rawdata):
     return (rawdata)
 
 
-def prep_rawdata(rawdata):
+def _prep_rawdata(rawdata):
     """Finds duplicate transactions and adds 'is_claimed' column"""
 
     logger.info(f'Function start')
@@ -185,7 +185,7 @@ def prep_rawdata(rawdata):
 ##########################################################################
 
 
-def compile_transfers(rawdata):
+def _compile_transfers(rawdata):
     """Returns DataFrame of processed transaction data"""
 
     logger.info(f'Function start')
@@ -197,14 +197,14 @@ def compile_transfers(rawdata):
         logger.debug(f'RAWINDEX={index}, Compilation process start')
         if rawdata.at[index, 'is_claimed'] == False:
             # Separating the external transactions from internal. Duplicate indicates internal transaction
-            internalTrans_tf = _is_internal_transaction(current_transaction,
-                                                       rawdata, index)
-            if not internalTrans_tf:
+            internal_trans_tf = _is_internal_transaction(current_transaction,
+                                                         rawdata, index)
+            if not internal_trans_tf:
                 transactions_compiled = _external_transactions_append(
                     current_transaction, rawdata, transactions_compiled, index)
 
             # Work on Internal transactions
-            elif internalTrans_tf:
+            elif internal_trans_tf:
                 nearest_duplicate = _determine_internal_transactions(
                     current_transaction, rawdata, index)
 
