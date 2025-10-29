@@ -1,4 +1,5 @@
 # pylint: disable=logging-fstring-interpolation, f-string-without-interpolation
+import csv
 import piecash
 from json import load as jsonload
 from pathlib import Path
@@ -19,12 +20,21 @@ logger = logging.getLogger(__name__)
 
 
 def do_csv2cash(path_to_Book, path_to_rawdata, path_to_translationJSON):
-    """Performs all csv -> GNUCash operations"""
+    """Performs all CSV -> GNUCash operations"""
 
     logger.info(f'Function start arguments: {locals()}')
 
     transactions_compiled = get_compiled_transactions(path_to_rawdata, path_to_translationJSON)
     import2cash(transactions_compiled, path_to_Book)
+
+
+def do_csv2cashcsv(path_to_csv_export, path_to_rawdata, path_to_translationJSON):
+    """Translates CSV -> GNUCash and writes the result as a multi-split CSV"""
+
+    logger.info(f'Function start arguments: {locals()}')
+
+    transactions_compiled = get_compiled_transactions(path_to_rawdata, path_to_translationJSON)
+    write_cash_to_csv(transactions_compiled, path_to_csv_export)
 
 
 def get_compiled_transactions(path_to_rawdata,
@@ -420,3 +430,27 @@ def import2cash(transactions_compiled, path_to_Book):
             ])
 
     book.save()
+
+
+def write_cash_to_csv(transactions_compiled, path_to_csv_export):
+    field_names = ['Date', 'Description', 'Account', 'Value']
+    with Path(path_to_csv_export).open('w') as csv_file:
+        with csv.DictWriter(csv_file, field_names) as csv_writer:
+            csv_writer.writeheader()
+            for index, transaction in transactions_compiled.iterrows():
+                logger.debug(
+                    f'COMPILEDINDEX={index}, writing transaction to CSV')
+
+                txn_date = transaction['post_date'].date()
+                description = transaction['description']
+
+                account1 = transaction['split1']['account']
+                value1 = transaction['split1']['value']
+                row1 = {'Date': txn_date, 'Description': description, 
+                        'Account': account1, 'Value': value1}
+                csv_writer.writerow(row1)
+
+                account2 = transaction['split2']['account']
+                value2 = transaction['split2']['value']
+                row2 = {'Account': account2, 'Value': value2}
+                csv_writer.writerow(row2)
